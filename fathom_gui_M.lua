@@ -33,7 +33,7 @@
 -- file is optional, that's where your settings get remembered. gui.onChange(key) runs after every change, if you give her one.
 -- She only redraws when something changed. Changed a setting yourself? Say gui.touch("its name").
 
-local Gui = { VERSION = 2 }
+local Gui = { VERSION = 4 }
 
 -- ~ letters (the game wears Arimo, matcha doesn't own it, so i brought my own) ~
 -- Arimo by Steve Matteson, Apache License 2.0. Every letter is a tiny picture: A is empty, P is solid, 12A means twelve A's.
@@ -1514,13 +1514,13 @@ local FIND_Y, FIND_H, FIND_W = 142, 22, 244          -- the search box
 local CELL_Y, CELL_W, CELL_H, CELL_STEP_X, CELL_STEP_Y, COLS, LINES = 169, 76, 64, 79, 67, 3, 4
 local INFO_X, INFO_W, INFO_Y, INFO_H = 470, 244, 106, 105
 local REPEAT_DELAY, REPEAT_RATE = 0.35, 0.07         -- holding an arrow key
-local WHITE, DIM, FAINT = 255, 138, 95
+local WHITE, DIM, FAINT = 255, 152, 128
 
 function Gui.colors()
     return {
-        back = Color3.fromRGB(13, 14, 19), panel = Color3.fromRGB(6, 7, 10), cell = Color3.fromRGB(4, 5, 7), frame = Color3.fromRGB(34, 37, 45),
-        glow = Color3.fromRGB(255, 255, 255), line = Color3.fromRGB(120, 120, 126),
-        backAlpha = 0.86, panelAlpha = 0.3, cellAlpha = 0.6, -- 1 is solid, 0 is a ghost
+        -- the game only owns one colour: black, in different strengths. Goth queen. All measured from her real journal.
+        back = Color3.fromRGB(0, 0, 0), glow = Color3.fromRGB(255, 255, 255), line = Color3.fromRGB(130, 130, 130),
+        backAlpha = 0.51, panelAlpha = 0.08, cellAlpha = 0.28, frameAlpha = 0.5, -- 1 is solid, 0 is a ghost
     }
 end
 
@@ -1754,19 +1754,34 @@ function Gui.new(options)
 
     -- ~ drawing her ~
 
+    gui.heard = {} -- which kinds of scrolling really worked, so nobody has to guess
+    local function heard(how) gui.heard[how] = (gui.heard[how] or 0) + 1 end
     local function scrollLine(x, y, long, page, total, shown) -- the thinnest girl in the room
         local most = math.max(0, total - shown)
         page.scroll = math.max(0, math.min(most, page.scroll))
         if most == 0 then return end
+        -- little arrows at both ends, click or hold. For when she won't take a hint.
+        for _, way in ipairs({ -1, 1 }) do
+            local id, top = way < 0 and "less" or "more", way < 0 and y or y + long - 18
+            local bright = way < 0 and page.scroll == 0 and 0.25 or way > 0 and page.scroll == most and 0.25 or hovering(id) and 1 or 0.7
+            for i = 0, 4 do rect(x - i, top + (way < 0 and 6 + i or 11 - i), 2 + i * 2, 1, C.glow, bright, 6) end
+            area(id, x - 9, top, 22, 18, function()
+                page.scroll = math.max(0, math.min(most, page.scroll + way))
+                heard("arrow")
+            end)
+            gui.areas[#gui.areas].again = true
+        end
+        y, long = y + 20, long - 40
         local size = math.max(24, long * shown / total)
-        local fat = hovering("bar") and 6 or 4
-        rect(x + 1 - fat / 2, y, fat, long, C.line, 0.18, 5)
+        local fat = hovering("bar") and 8 or 5
+        rect(x + 1 - fat / 2, y, fat, long, C.line, 0.25, 5)
         rect(x + 1 - fat / 2, y + (long - size) * page.scroll / most, fat, size, C.glow, 0.75, 6)
         local function drag(_, mouseY)
             local scroll = math.floor((mouseY - y - size / 2) / (long - size) * most + 0.5)
             page.scroll = math.max(0, math.min(most, scroll))
+            heard("bar")
         end
-        area("bar", x - 7, y - 4, 18, long + 8, drag, drag)
+        area("bar", x - 9, y, 22, long, drag, drag)
     end
 
     local LINE_X, LINE_W = ROW_X + 276, 150 -- the slider's own little line
@@ -1774,7 +1789,7 @@ function Gui.new(options)
         local mid, right, id = y + ROW_H / 2, ROW_X + ROW_W - 12, "row" .. index
         row.shown = read(row.text, "")
         if row.kind == "text" then return label(ROW_X + 4, mid, row.shown, "I16", DIM, nil, ROW_W - 8) end
-        rect(ROW_X, y, ROW_W, ROW_H, C.cell, C.cellAlpha, 3)
+        rect(ROW_X, y, ROW_W, ROW_H, C.back, C.cellAlpha, 3)
         if gui.row == index then rect(ROW_X, y, ROW_W, ROW_H, C.glow, 0.13, 4)
         elseif hovering(id) then rect(ROW_X, y, ROW_W, ROW_H, C.glow, 0.05, 4) end
         if row.kind == "button" then label(ROW_X + ROW_W / 2, mid, row.shown, "R18", WHITE, "center", ROW_W - 20)
@@ -1814,11 +1829,11 @@ function Gui.new(options)
         local about = page.about
         page.waiting = nil
         -- search box
-        rect(ROW_X, FIND_Y, FIND_W, FIND_H, C.cell, C.cellAlpha, 3)
+        rect(ROW_X, FIND_Y, FIND_W, FIND_H, C.back, C.cellAlpha, 3)
         if gui.row == 0 or gui.typing then rect(ROW_X, FIND_Y, FIND_W, FIND_H, C.glow, 0.13, 4)
         elseif hovering("find") then rect(ROW_X, FIND_Y, FIND_W, FIND_H, C.glow, 0.05, 4) end
         local middle, mid = ROW_X + FIND_W / 2, FIND_Y + FIND_H / 2
-        if page.find == "" and not gui.typing then label(middle, mid, about.search or "search...", "R18", DIM, "center")
+        if page.find == "" and not gui.typing then label(middle, mid, about.search or "search...", "R18", FAINT, "center")
         else label(middle, mid, page.find .. (gui.typing and "_" or ""), "R18", WHITE, "center", FIND_W - 16) end
         area("find", ROW_X, FIND_Y, FIND_W, FIND_H, function() startTyping(page) end)
         -- pictures
@@ -1831,7 +1846,7 @@ function Gui.new(options)
             if thing then
                 local x, y = ROW_X + i % COLS * CELL_STEP_X, CELL_Y + math.floor(i / COLS) * CELL_STEP_Y
                 local here = index == at
-                rect(x, y, CELL_W, CELL_H, C.frame, C.cellAlpha, 3)
+                rect(x, y, CELL_W, CELL_H, C.back, C.frameAlpha, 3)
                 if gui.row == index then rect(x, y, CELL_W, CELL_H, C.glow, 0.16, 4)
                 elseif here then rect(x, y, CELL_W, CELL_H, C.glow, 0.06, 4)
                 elseif hovering("cell" .. index) then rect(x, y, CELL_W, CELL_H, C.glow, 0.04, 4) end
@@ -1848,7 +1863,7 @@ function Gui.new(options)
         if not item then return end
         local ok, d = pcall(about.detail, item)
         if not ok or not d then return end
-        rect(INFO_X, INFO_Y, INFO_W, INFO_H, C.frame, C.cellAlpha, 3)
+        rect(INFO_X, INFO_Y, INFO_W, INFO_H, C.back, C.cellAlpha, 3)
         drawIcon(page, item, INFO_X + 12, INFO_Y + 6, INFO_W - 24, INFO_H - 12)
         label(INFO_X, 230, d.title or item.name, "R22", WHITE, nil, INFO_W)
         label(INFO_X, 257, d.line or "", "I20", DIM, nil, INFO_W)
@@ -1858,7 +1873,7 @@ function Gui.new(options)
         end
         for i, button in ipairs(d.buttons or {}) do
             local y, id = 445 - 8 - (#d.buttons - i + 1) * 31, "do" .. i
-            rect(INFO_X, y, INFO_W, 28, C.cell, C.cellAlpha, 3)
+            rect(INFO_X, y, INFO_W, 28, C.back, C.cellAlpha, 3)
             if hovering(id) then rect(INFO_X, y, INFO_W, 28, C.glow, 0.07, 4) end
             label(INFO_X + INFO_W / 2, y + 14, button[1], "R15", WHITE, "center", INFO_W - 12)
             area(id, INFO_X, y, INFO_W, 28, button[2])
@@ -1872,8 +1887,8 @@ function Gui.new(options)
         gui.areas = {}
         if gui.open then
             rect(0, 0, W, H, C.back, C.backAlpha, 0)
-            rect(SIDE_X, PANEL_Y, SIDE_W, PANEL_H, C.panel, C.panelAlpha, 1)
-            rect(MAIN_X, PANEL_Y, MAIN_W, PANEL_H, C.panel, C.panelAlpha, 1)
+            rect(SIDE_X, PANEL_Y, SIDE_W, PANEL_H, C.back, C.panelAlpha, 1)
+            rect(MAIN_X, PANEL_Y, MAIN_W, PANEL_H, C.back, C.panelAlpha, 1)
             gui.titleShown, gui.subShown = read(options.title, "menu"), read(options.subtitle, "")
             label(14, 29, gui.titleShown, "R36", WHITE, nil, 640)
             label(17, 63, gui.subShown, "I20", DIM, nil, 660)
@@ -1988,6 +2003,7 @@ function Gui.new(options)
         if not page then return end
         local jump = tapped(0x22, true) and 1 or tapped(0x21, true) and -1
         if jump then
+            heard("keys")
             page.scroll, gui.dirty = math.max(0, page.scroll + jump * ((page.about and LINES or ROWS) - 1)), true
             if gui.row then gui.row, gui.side = nil, true end
         end
@@ -2070,15 +2086,22 @@ function Gui.new(options)
             if over then
                 gui.row, gui.side = nil, nil
                 gui.binding, gui.bindOld = nil, nil
-                held = over.hold and { hold = over.hold } or nil
+                held = over.hold and { hold = over.hold } or over.again and { again = over.press, at = os.clock() + 0.35 } or nil
                 wasDown.mouse = true
                 if over.step and current() then held = { step = over.step, tap = over.press, id = id, y = y, from = current().scroll }
                 else run(over.press, x, y) end
             elseif gui.open and x >= 0 and x <= W and y >= 0 and y <= TOP then held = { x = x, y = y } end
+        elseif pressed and held and held.again then
+            if os.clock() >= held.at then
+                held.at = os.clock() + 0.07
+                run(held.again, x, y)
+                gui.dirty = true
+            end
         elseif pressed and held and moved then
             if held.step then
                 if math.abs(y - held.y) > 8 then held.dragged = true end
                 if held.dragged and current() then
+                    heard("drag")
                     current().scroll = math.max(0, held.from + math.floor((held.y - y) / held.step + 0.5))
                 end
             elseif held.hold then held.hold(x, y) else gui.x, gui.y = mx - held.x, my - held.y end
@@ -2091,9 +2114,31 @@ function Gui.new(options)
         wasDown.mouse = pressed
     end
 
-    -- Matcha can't hear the scroll wheel, but the camera zooms with it. So she watches the camera, like a normal person.
-    -- Only while your mouse is on her and you're standing still, walls and walking move the camera too.
-    local zoomWas, stoodAt, nextZoom, nextStep = nil, nil, 0, 0
+    -- Matcha has no scroll wheel signal. But Roblox writes down WHEN the wheel last moved, so she reads its diary.
+    -- Which way comes from the camera zoom. Camera didn't move? Then it's stuck: all the way in means up, all the way out means down.
+    -- WHEEL_AT moves when Roblox updates. If it's wrong she only has the camera, and the arrows still work.
+    local WHEEL_AT = 0x330
+    local diary
+    local function wheelTime()
+        if options.tick then return options.tick() end
+        if options.zoom or diary == false then return end
+        if not diary then
+            diary = false
+            for _, thing in ipairs(game:GetChildren()) do
+                if thing.ClassName == "UserInputService" then diary = thing.Address end
+            end
+            if not diary then return end
+        end
+        local ok, when = pcall(memory_read, "double", diary + WHEEL_AT)
+        if ok and type(when) == "number" and when >= 0 and when < 1e8 then return when end
+    end
+    local function anyKey() -- a key or a click isn't a scroll
+        for code = 1, 254 do if iskeypressed(code) then return true end end
+        return ismouse1pressed()
+    end
+
+    local zoomWas, stoodAt, timeWas, nextZoom, nextStep = nil, nil, nil, 0, 0
+    local ticks, decideAt, lastWay, lastAt, reads = 0, nil, 1, 0, false
     local function zoomNow()
         if options.zoom then return options.zoom() end
         local body = game:GetService("Players").LocalPlayer.Character
@@ -2106,18 +2151,39 @@ function Gui.new(options)
         if now < nextZoom then return end
         nextZoom = now + 0.03
         local x, y = (gui.mouseX or -1) - gui.x, (gui.mouseY or -1) - gui.y
-        if not page or held or options.wheel == false or x < MAIN_X or x > W or y < PANEL_Y or y > H then zoomWas = nil return end
+        if not page or held or options.wheel == false or x < 0 or x > W or y < 0 or y > H then
+            zoomWas, timeWas, decideAt, ticks = nil, nil, nil, 0
+            return
+        end
         local zoom, stand = zoomNow()
         if not zoom then return end
-        if not zoomWas or stoodAt and stand and math.abs(stand - stoodAt) > 0.05 then zoomWas, stoodAt = zoom, stand return end
+        local when = wheelTime()
+        if not zoomWas or stoodAt and stand and math.abs(stand - stoodAt) > 0.15 then
+            zoomWas, stoodAt, timeWas, decideAt, ticks = zoom, stand, when, nil, 0
+            return
+        end
         stoodAt = stand
         local change = math.log(math.max(0.5, zoom) / math.max(0.5, zoomWas))
-        if math.abs(change) > 0.08 then
-            zoomWas = zoom
-            if now >= nextStep then
-                nextStep = now + 0.07
-                page.scroll, gui.dirty = math.max(0, page.scroll + (change > 0 and 1 or -1)), true
+        local function go(way, lines)
+            zoomWas, decideAt, ticks, lastWay, lastAt = zoom, nil, 0, way, now
+            heard("wheel")
+            page.scroll, gui.dirty = math.max(0, page.scroll + way * lines), true
+        end
+        if when and timeWas and when ~= timeWas and not anyKey() then
+            reads = true
+            if ticks == 0 then decideAt = now + 0.09 end
+            ticks = ticks + 1
+        end
+        timeWas = when
+        if ticks > 0 then
+            if math.abs(change) > 0.02 then go(change > 0 and 1 or -1, math.min(ticks, 3))
+            elseif now >= decideAt then
+                go(now - lastAt < 0.5 and lastWay or zoom < 2.5 and -1 or 1, math.min(ticks, 3))
             end
+        elseif reads and when then zoomWas = zoom -- the camera still gliding, not a new scroll
+        elseif math.abs(change) > 0.05 and now >= nextStep then
+            nextStep = now + 0.07
+            go(change > 0 and 1 or -1, 1)
         end
     end
 
