@@ -33,7 +33,7 @@
 -- file is optional, that's where your settings get remembered. gui.onChange(key) runs after every change, if you give her one.
 -- She only redraws when something changed. Changed a setting yourself? Say gui.touch("its name").
 
-local Gui = { VERSION = 4 }
+local Gui = { VERSION = 5 }
 
 -- ~ letters (the game wears Arimo, matcha doesn't own it, so i brought my own) ~
 -- Arimo by Steve Matteson, Apache License 2.0. Every letter is a tiny picture: A is empty, P is solid, 12A means twelve A's.
@@ -1513,6 +1513,11 @@ local BAR_X = 712                                    -- the thin scroll line
 local FIND_Y, FIND_H, FIND_W = 142, 22, 244          -- the search box
 local CELL_Y, CELL_W, CELL_H, CELL_STEP_X, CELL_STEP_Y, COLS, LINES = 169, 76, 64, 79, 67, 3, 4
 local INFO_X, INFO_W, INFO_Y, INFO_H = 470, 244, 106, 105
+-- a gallery is pictures, 3 in a row, unless she asked for rows = true: then it's one long list, like my excuses
+local function shape(page)
+    if page.about.rows then return 1, 7, 230, 30, 0, 32, 194 end
+    return COLS, LINES, CELL_W, CELL_H, CELL_STEP_X, CELL_STEP_Y, CELL_Y
+end
 local REPEAT_DELAY, REPEAT_RATE = 0.35, 0.07         -- holding an arrow key
 local WHITE, DIM, FAINT = 255, 152, 128
 
@@ -1708,17 +1713,21 @@ function Gui.new(options)
 
     function gui.gallery(name, about)
         local page = newPage(name)
-        page.about, page.header, page.find, page.items = about, about.header, "", {}
+        page.about, page.header, page.find, page.items, page.chip = about, about.header, "", {}, 1
         return page
     end
 
     local function refill(page) -- asks your script what's in the gallery now
-        local ok, list = pcall(page.about.list, string.lower(page.find))
+        local ok, list = pcall(page.about.list, string.lower(page.find), page.chip)
         if not ok or not list then return end
         local print = {}
         for i, item in ipairs(list) do print[i] = item.id .. (item.bold and "!" or "") .. (item.known and "+" or "") end
         print = table.concat(print, ",")
         if print ~= page.print then page.items, page.print, gui.dirty = list, print, true end
+    end
+
+    function gui.search(page, str, chip) -- put words in her search box from your script
+        page.find, page.chip, page.scroll, page.print, gui.dirty = str or page.find, chip or page.chip, 0, nil, true
     end
 
     local function current() return gui.pages[gui.tab] end
@@ -1825,8 +1834,42 @@ function Gui.new(options)
         elseif ok then page.waiting = true end
     end
 
+    -- chops long text into lines that fit. Remembers the last one, she only reads your essay once.
+    local function wrap(page, str, style, room, most)
+        local old = page.wrapped
+        if old and old.str == str then return old.lines end
+        local lines, line = {}, ""
+        local function push() lines[#lines + 1], line = line, "" end
+        for part in string.gmatch(string.sub(str, 1, 1500) .. "\n", "([^\n]*)\n") do
+            for word in string.gmatch(ascii(part), "%S+") do
+                while #lines <= most do
+                    local try = line == "" and word or line .. " " .. word
+                    if Gui.measure(style, try) <= room then line = try break end
+                    if line ~= "" then push()
+                    else -- one endless word, she gets cut
+                        local n = #word
+                        while n > 1 and Gui.measure(style, string.sub(word, 1, n)) > room do n = n - 1 end
+                        line, word = string.sub(word, 1, n), string.sub(word, n + 1)
+                        push()
+                        if word == "" then break end
+                    end
+                end
+                if #lines > most then break end
+            end
+            if line ~= "" then push() end
+            if #lines > most then break end
+        end
+        if #lines > most then
+            for i = #lines, most + 1, -1 do lines[i] = nil end
+            lines[most] = string.sub(lines[most], 1, -4) .. "..."
+        end
+        page.wrapped = { str = str, lines = lines }
+        return lines
+    end
+
     local function drawGallery(page)
         local about = page.about
+        local COLS, LINES, CELL_W, CELL_H, CELL_STEP_X, CELL_STEP_Y, CELL_Y = shape(page)
         page.waiting = nil
         -- search box
         rect(ROW_X, FIND_Y, FIND_W, FIND_H, C.back, C.cellAlpha, 3)
@@ -1836,6 +1879,19 @@ function Gui.new(options)
         if page.find == "" and not gui.typing then label(middle, mid, about.search or "search...", "R18", FAINT, "center")
         else label(middle, mid, page.find .. (gui.typing and "_" or ""), "R18", WHITE, "center", FIND_W - 16) end
         area("find", ROW_X, FIND_Y, FIND_W, FIND_H, function() startTyping(page) end)
+        -- little buttons to pick what kind of thing you're looking through
+        if about.chips then
+            local pen, wide = ROW_X, 0
+            for _, name in ipairs(about.chips) do wide = wide + Gui.measure("B13", name) end
+            local gap = (FIND_W - wide) / #about.chips
+            for i, name in ipairs(about.chips) do
+                local w, id, here = Gui.measure("B13", name) + gap, "chip" .. i, i == page.chip
+                if here then rect(pen + 1, 168, w - 2, 20, C.glow, 0.1, 4) elseif hovering(id) then rect(pen + 1, 168, w - 2, 20, C.glow, 0.05, 4) end
+                label(pen + w / 2, 178, name, here and "B13" or "R13", here and WHITE or DIM, "center")
+                area(id, pen, 167, w, 22, function() page.chip, page.scroll, page.pick, page.print = i, 0, nil, nil end)
+                pen = pen + w
+            end
+        end
         -- pictures
         local item, at = chosen(page)
         local total = math.ceil(#page.items / COLS)
@@ -1850,9 +1906,14 @@ function Gui.new(options)
                 if gui.row == index then rect(x, y, CELL_W, CELL_H, C.glow, 0.16, 4)
                 elseif here then rect(x, y, CELL_W, CELL_H, C.glow, 0.06, 4)
                 elseif hovering("cell" .. index) then rect(x, y, CELL_W, CELL_H, C.glow, 0.04, 4) end
+                if about.rows then
+                    label(x + 8, y + 10, thing.name, here and "B13" or "R13", WHITE, nil, CELL_W - 14)
+                    label(x + 8, y + 22, thing.side or "", "R11", DIM, nil, CELL_W - 14)
+                else
                 drawIcon(page, thing, x + 8, y + 3, CELL_W - 16, 44)
                 local size = Gui.measure(here and "B13" or "R13", thing.name) > CELL_W - 4 and "11" or "13" -- long names wear a smaller size, relatable
                 label(x + CELL_W / 2, y + CELL_H - 9, thing.name, (here and "B" or "R") .. size, thing.bold and WHITE or DIM, "center", CELL_W - 4)
+                end
                 area("cell" .. index, x, y, CELL_W, CELL_H, function() page.pick = thing.id end, nil, CELL_STEP_Y)
             end
         end
@@ -1863,13 +1924,21 @@ function Gui.new(options)
         if not item then return end
         local ok, d = pcall(about.detail, item)
         if not ok or not d then return end
-        rect(INFO_X, INFO_Y, INFO_W, INFO_H, C.back, C.cellAlpha, 3)
-        drawIcon(page, item, INFO_X + 12, INFO_Y + 6, INFO_W - 24, INFO_H - 12)
-        label(INFO_X, 230, d.title or item.name, "R22", WHITE, nil, INFO_W)
-        label(INFO_X, 257, d.line or "", "I20", DIM, nil, INFO_W)
-        label(INFO_X, 290, d.heading or "", "R15", WHITE, nil, INFO_W)
-        for i, line in ipairs(d.lines or {}) do
-            if i <= 3 then label(INFO_X, 292 + i * 19, line, "I16", DIM, nil, INFO_W) end
+        if d.body then -- words instead of a picture
+            rect(INFO_X, INFO_Y, INFO_W, 170, C.back, C.cellAlpha, 3)
+            for i, line in ipairs(wrap(page, d.body, "R13", INFO_W - 16, 10)) do label(INFO_X + 8, INFO_Y - 3 + i * 16, line, "R13", WHITE) end
+            for i, line in ipairs(d.lines or {}) do
+                if i <= 3 then label(INFO_X, 270 + i * 18, line, "I16", DIM, nil, INFO_W) end
+            end
+        else
+            rect(INFO_X, INFO_Y, INFO_W, INFO_H, C.back, C.cellAlpha, 3)
+            drawIcon(page, item, INFO_X + 12, INFO_Y + 6, INFO_W - 24, INFO_H - 12)
+            label(INFO_X, 230, d.title or item.name, "R22", WHITE, nil, INFO_W)
+            label(INFO_X, 257, d.line or "", "I20", DIM, nil, INFO_W)
+            label(INFO_X, 290, d.heading or "", "R15", WHITE, nil, INFO_W)
+            for i, line in ipairs(d.lines or {}) do
+                if i <= 3 then label(INFO_X, 292 + i * 19, line, "I16", DIM, nil, INFO_W) end
+            end
         end
         for i, button in ipairs(d.buttons or {}) do
             local y, id = 445 - 8 - (#d.buttons - i + 1) * 31, "do" .. i
@@ -2004,7 +2073,7 @@ function Gui.new(options)
         local jump = tapped(0x22, true) and 1 or tapped(0x21, true) and -1
         if jump then
             heard("keys")
-            page.scroll, gui.dirty = math.max(0, page.scroll + jump * ((page.about and LINES or ROWS) - 1)), true
+            page.scroll, gui.dirty = math.max(0, page.scroll + jump * ((page.about and select(2, shape(page)) or ROWS) - 1)), true
             if gui.row then gui.row, gui.side = nil, true end
         end
         local dy = tapped("down", true) and 1 or tapped("up", true) and -1 or 0
@@ -2022,7 +2091,7 @@ function Gui.new(options)
                 if page.about then
                     local _, at = chosen(page)
                     gui.side, gui.row = nil, #page.items > 0 and at or 0
-                    page.scroll = math.max(0, math.min(page.scroll, math.floor((gui.row - 1) / COLS)))
+                    page.scroll = math.max(0, math.min(page.scroll, math.floor((gui.row - 1) / (shape(page)))))
                 else
                     for i, row in ipairs(page.rows) do
                         if canPick(row) then gui.side, gui.row, page.scroll = nil, i, math.max(0, i - ROWS) break end
@@ -2032,7 +2101,9 @@ function Gui.new(options)
             return
         end
         if page.about then -- walking around the pictures, row 0 is the search box
+            local COLS, LINES = shape(page)
             if gui.row > #page.items then gui.row = #page.items end
+            if page.about.chips and dx > 0 then gui.row = 0 return gui.search(page, nil, page.chip % #page.about.chips + 1) end
             if enter then
                 if gui.row == 0 then ignore[gui.keys.select] = true startTyping(page) else run(page.first) end
                 return
