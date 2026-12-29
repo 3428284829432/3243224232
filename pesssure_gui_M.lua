@@ -170,6 +170,13 @@ function Gui.new(options)
         if entry then pcall(function() d.Font = entry.font end) end
     end
 
+    local sizeOf = {} -- same trick for the size
+    function gui.sizeText(d, size)
+        if sizeOf[d] == size then return end
+        sizeOf[d] = size
+        pcall(function() d.Size = size end)
+    end
+
     -- New clothes: any colours from gui.colors, or a whole outfit from Gui.sew
     function gui.dressUp(outfit)
         for part, color in pairs(outfit) do C[part] = color end
@@ -201,15 +208,23 @@ function Gui.new(options)
     end
     local bordered = gui.bordered
 
-    function gui.label(x, y, str, color, centered, z)
+    -- room = how wide the text may get. Bigger sizes shrink until they fit, nobody gets to spill out of her corset.
+    -- (Matcha calls it Size. We called her FontSize for months and she just ignored us. Deadnaming, basically.)
+    function gui.label(x, y, str, color, centered, z, room)
+        str = tostring(str)
+        local size = settings.textSize
+        if size > 13 then
+            room = room or (centered and 2 * math.min(x, MENU_W - x) - 12 or MENU_W - 14 - x)
+            size = math.max(13, math.min(size, math.floor(room / math.max(1, #str) / 0.54)))
+        end
         local d = take(texts)
         d.Text = str
         d.Center = centered == true
         gui.applyFont(d)
-        pcall(function() d.FontSize = settings.textSize end)
+        gui.sizeText(d, size)
         -- Positions are laid out for size 13 text, so other sizes get kept on the same middle line.
         -- Matcha centres centred text vertically too. Took me ages to notice. I'm just a girl.
-        if centered then y = y + 6 else y = y + math.floor((13 - settings.textSize) / 2) end
+        if centered then y = y + 6 else y = y + math.floor((13 - size) / 2) end
         d.Position = Vector2.new(gui.x + x, gui.y + y)
         d.Color = color or C.text
         pcall(function() d.ZIndex = 900 + (z or 100) end)
@@ -229,14 +244,14 @@ function Gui.new(options)
 
     function gui.button(x, y, w, str, action)
         bordered(x, y, w, 18, C.box, 4)
-        label(x + w / 2, y + 3, str, C.text, true)
+        label(x + w / 2, y + 3, str, C.text, true, nil, w - 6)
         clickArea(x, y, w, 18, action)
     end
 
     -- The taller buttons along the bottom of the menu
     function gui.footButton(x, w, str, action)
         bordered(x, FOOT_Y, w, 22, C.box, 4)
-        label(x + w / 2, FOOT_Y + 5, str, C.text, true)
+        label(x + w / 2, FOOT_Y + 5, str, C.text, true, nil, w - 8)
         clickArea(x, FOOT_Y, w, 22, action)
     end
 
@@ -288,13 +303,13 @@ function Gui.new(options)
         if not note then return end
         for i = #gui.buttons, first + 1, -1 do gui.buttons[i] = nil end
         rect(x + 1, y + 1, w - 2, CARD_H - 2, C.cover, 102, 4, 0.86)
-        label(x + w / 2, y + 6, note, C.text, true, 103)
+        label(x + w / 2, y + 6, note, C.text, true, 103, w - 10)
     end
 
     -- A row with a switch, and a colour bar if you give her a colour (and what to do when it's clicked)
     function gui.toggleRow(y, str, key, color, pickColor)
         gui.card(y)
-        label(CARD_X + 10, y + 6, str)
+        label(CARD_X + 10, y + 6, str, nil, false, nil, CARD_W - 112)
         gui.switch(CARD_X + CARD_W - 46, y + 4, settings[key])
         if color then
             gui.swatch(CARD_X + CARD_W - 92, y + 4, color)
@@ -306,12 +321,12 @@ function Gui.new(options)
     function gui.stepperRow(y, str, key, step, min, max, format)
         local first = #gui.buttons
         gui.card(y)
-        label(CARD_X + 10, y + 6, str)
+        label(CARD_X + 10, y + 6, str, nil, false, nil, CARD_W - 180)
         gui.button(CARD_X + CARD_W - 130, y + 4, 24, "-", function()
             settings[key] = math.max(min, settings[key] - step)
         end)
         bordered(CARD_X + CARD_W - 100, y + 4, 62, 18, C.box, 4)
-        label(CARD_X + CARD_W - 69, y + 7, string.format(format, settings[key]), C.text, true)
+        label(CARD_X + CARD_W - 69, y + 7, string.format(format, settings[key]), C.text, true, nil, 58)
         gui.button(CARD_X + CARD_W - 32, y + 4, 24, "+", function()
             settings[key] = math.min(max, settings[key] + step)
         end)
@@ -325,7 +340,7 @@ function Gui.new(options)
         local function half(x, str, key)
             local first = #gui.buttons
             bordered(x, y, w, CARD_H, C.card, 3)
-            label(x + 10, y + 6, str)
+            label(x + 10, y + 6, str, nil, false, nil, w - 64)
             gui.switch(x + w - 46, y + 4, settings[key])
             clickArea(x, y, w, CARD_H, function() settings[key] = not settings[key] end)
             coverUp(x, y, w, key, first)
@@ -411,7 +426,7 @@ function Gui.new(options)
             end
             if i > 1 and not selected and not before then rect(x - 1, TABS_Y + 8, 2, TABS_H - 16, C.split, 3, 1) end
             before = selected
-            label(x + w / 2, TABS_Y + 9, tab.title, selected and C.text or C.dim, true)
+            label(x + w / 2, TABS_Y + 9, tab.title, selected and C.text or C.dim, true, nil, w - 6)
             clickArea(x, TABS_Y, w, TABS_H, function()
                 gui.tab = tab.target
                 gui.page = 1
@@ -438,7 +453,7 @@ function Gui.new(options)
         local name = gui.title
         if type(name) == "function" then name = name() end
         local title = label(14, 7, name or "", C.title)
-        pcall(function() title.FontSize = settings.textSize + 3 end)
+        gui.sizeText(title, settings.textSize + 3)
         title.Position = Vector2.new(title.Position.X, title.Position.Y - 2)
         if gui.corner then gui.corner() end
     end
